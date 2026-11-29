@@ -188,8 +188,9 @@ export function AdminPanel() {
           </button>
         </div>
           <p className="mt-2 text-[12px] text-tertiary">
-            Ключ из панели имеет приоритет над переменной окружения DRAKE_API_KEY
-            {data.provider.envKeyHint ? ` (сейчас там ${data.provider.envKeyHint})` : ""}.
+            Один ключ обслуживает все группы аккаунта. Переменная XINGCHI_API_KEY имеет приоритет над ключом из
+            панели{data.provider.envKeyHint ? ` — сейчас там ${data.provider.envKeyHint}` : ""}. Шлюз:{" "}
+            {data.provider.baseUrl}
           </p>
       </div>
 

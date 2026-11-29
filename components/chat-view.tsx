@@ -23,7 +23,7 @@ export function ChatView({ chat, initialMessages }: { chat: { id: string; title:
   const [mode, setMode] = useState(chat.mode);
   const searchParams = useSearchParams();
   const [model, setModel] = useState(() => searchParams.get("m") || DEFAULT_MODEL_ID);
-  const [models, setModels] = useState<{ id: string; name: string; allowed: boolean; minPlan: string; description: string; creditsPer1kIn: number; creditsPer1kOut: number }[]>([]);
+  const [models, setModels] = useState<{ id: string; name: string; allowed: boolean; available?: boolean; minPlan: string; description: string; creditsPer1kIn: number; creditsPer1kOut: number }[]>([]);
   const [plan, setPlan] = useState("free");
   const [status, setStatus] = useState<{ stage: StatusStage; lang: Lang } | null>(null);
   const { settings, openSearch } = useShell();
@@ -142,7 +142,9 @@ export function ChatView({ chat, initialMessages }: { chat: { id: string; title:
       {empty ? (
         <div className="flex-1 flex flex-col items-center justify-center px-4">
           <h1 className="text-[28px] font-semibold tracking-tight mb-7 text-center">What&apos;s on the agenda today?</h1>
-          <Composer onSend={(v) => send(v)} busy={busy} mode={mode} setMode={setMode} modelSelector={<ModelSelector model={model} setModel={setModel} plan={plan} />} />
+          <Composer onSend={(v) => send(v)} busy={busy} mode={mode} setMode={setMode} modelSelector={
+              <ModelSelector model={model} setModel={setModel} plan={plan} unavailable={models.filter((m) => m.available === false).map((m) => m.id)} />
+            } />
           {!!settings.showSuggestions ? (
             <div className="w-full max-w-[756px] mt-3 flex flex-col gap-1">
               {["Create an image", "Write or edit", "Search the web"].map((label) => (
@@ -181,7 +183,9 @@ export function ChatView({ chat, initialMessages }: { chat: { id: string; title:
       {!empty && (
         <div className="shrink-0 bg-bg pt-2 px-4 pb-[max(env(safe-area-inset-bottom),12px)]">
           <div className="max-w-[764px] mx-auto">
-            <Composer onSend={(v) => send(v)} busy={busy} mode={mode} setMode={setMode} modelSelector={<ModelSelector model={model} setModel={setModel} plan={plan} />} />
+            <Composer onSend={(v) => send(v)} busy={busy} mode={mode} setMode={setMode} modelSelector={
+              <ModelSelector model={model} setModel={setModel} plan={plan} unavailable={models.filter((m) => m.available === false).map((m) => m.id)} />
+            } />
           </div>
         </div>
       )}
@@ -284,9 +288,28 @@ function ActionBtn({ children, label, onClick, active }: { children: React.React
 export function NewChatHome() {
   const [mode, setMode] = useState("fast");
   const [busy, setBusy] = useState(false);
+  const [unavailable, setUnavailable] = useState<string[]>([]);
   const { settings, user } = useShell();
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const router = useRouter();
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/models")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!alive || !Array.isArray(data?.models)) return;
+        setUnavailable(
+          data.models
+            .filter((m: { available?: boolean }) => m.available === false)
+            .map((m: { id: string }) => m.id),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   async function send(text: string) {
     if (busy) return;
@@ -308,7 +331,7 @@ export function NewChatHome() {
         busy={busy}
         mode={mode}
         setMode={setMode}
-        modelSelector={<ModelSelector model={model} setModel={setModel} plan={user?.plan ?? "free"} />}
+        modelSelector={<ModelSelector model={model} setModel={setModel} plan={user?.plan ?? "free"} unavailable={unavailable} />}
       />
       {!!settings.showSuggestions && (
         <div className="w-full max-w-[756px] mt-3 flex flex-col gap-1">

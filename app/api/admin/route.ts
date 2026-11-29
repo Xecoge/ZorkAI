@@ -6,8 +6,8 @@ import { adminAudit, userCredits, users } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/auth";
 import { ensureSchema } from "@/lib/db/ensure";
 import { getSetting, setSetting } from "@/lib/settings";
-import { PROVIDER_KEY_SETTING, providerKey } from "@/lib/ai/provider";
-import { DRAKE_BASE_URL, PLANS, PLAN_ORDER, normalizePlan, type PlanId } from "@/lib/ai/config";
+import { PROVIDER_KEY_SETTING, providerKey, providerProbe } from "@/lib/ai/provider";
+import { PRIMARY_KEY_ENV, XINGCHI_BASE_URL, PLANS, PLAN_ORDER, normalizePlan, type PlanId } from "@/lib/ai/config";
 import {
   accountBlock,
   isOwner,
@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
     .orderBy(desc(adminAudit.createdAt))
     .limit(40);
 
-  const envKey = (process.env.DRAKE_API_KEY || "").trim();
+  const envKey = (process.env[PRIMARY_KEY_ENV] || "").trim();
   const storedKey = await getSetting(PROVIDER_KEY_SETTING);
   const activeKey = await providerKey();
   const [counts] = await pool.unsafe(
@@ -102,8 +102,9 @@ export async function GET(req: NextRequest) {
     },
     plans: PLAN_ORDER.map((id) => ({ id, name: PLANS[id].name })),
     provider: {
-      baseUrl: DRAKE_BASE_URL,
-      source: storedKey ? "admin" : envKey ? "env" : "none",
+      baseUrl: XINGCHI_BASE_URL,
+      // An env key wins over the stored one, so the panel shows which is live.
+      source: envKey ? "env" : storedKey ? "admin" : "none",
       activeKeyHint: maskKey(activeKey),
       envKeyHint: maskKey(envKey),
       storedKeyHint: maskKey(storedKey),
@@ -149,26 +150,8 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === "test-provider") {
-    const key = await providerKey();
-    if (!key) return NextResponse.json({ ok: false, error: "Ключ не задан." });
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25_000);
-    try {
-      const res = await fetch(`${DRAKE_BASE_URL.replace(/\/$/, "")}/models`, {
-        headers: { Authorization: `Bearer ${key}` },
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        const text = (await res.text()).slice(0, 200);
-        return NextResponse.json({ ok: false, error: `Шлюз ответил ${res.status}: ${text}` });
-      }
-      const payload = (await res.json()) as { data?: unknown[] };
-      return NextResponse.json({ ok: true, models: payload.data?.length ?? 0 });
-    } catch (error) {
-      return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Сеть недоступна" });
-    } finally {
-      clearTimeout(timer);
-    }
+    const result = await providerProbe();
+    return NextResponse.json(result);
   }
 
   if (!userId) return NextResponse.json({ error: "Не указан аккаунт." }, { status: 400 });

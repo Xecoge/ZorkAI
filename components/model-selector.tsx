@@ -2,11 +2,21 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search, Zap } from "lucide-react";
-import { MODELS, planAllows, normalizePlan } from "@/lib/ai/config";
+import { MODELS, PLAN_LABEL, planAllows, normalizePlan } from "@/lib/ai/config";
 
 const VISIBLE_LIMIT = 60;
 
-export function ModelSelector({ model, setModel, plan }: { model: string; setModel: (id: string) => void; plan: string }) {
+export function ModelSelector({
+  model,
+  setModel,
+  plan,
+  unavailable = [],
+}: {
+  model: string;
+  setModel: (id: string) => void;
+  plan: string;
+  unavailable?: string[]; // models whose gateway group has no key in this deployment
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement | null>(null);
@@ -75,23 +85,31 @@ export function ModelSelector({ model, setModel, plan }: { model: string; setMod
             {matches.map((m) => {
               const active = m.id === model;
               const locked = !planAllows(planId, m);
+              const noKey = unavailable.includes(m.id);
+              const blocked = locked || noKey;
               return (
                 <button
                   key={m.id}
                   role="option"
                   aria-selected={active}
-                  disabled={locked}
+                  disabled={blocked}
                   onClick={() => {
-                    if (locked) return;
+                    if (blocked) return;
                     setModel(m.id);
                     setOpen(false);
                   }}
                   className={`xq-mode-btn w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left transition-colors ${
                     active ? "bg-hover xq-mode-active" : "hover:bg-hover"
-                  } ${locked ? "opacity-45 cursor-not-allowed" : ""}`}
+                  } ${blocked ? "opacity-45 cursor-not-allowed" : ""}`}
                 >
                   <span className="truncate text-[13.5px] font-medium">{m.name}</span>
-                  {active && <Check className="w-4 h-4 text-accent shrink-0" />}
+                  {noKey ? (
+                    <span className="shrink-0 text-[11px] text-tertiary">недоступна</span>
+                  ) : locked ? (
+                    <span className="shrink-0 text-[11px] text-tertiary">{PLAN_LABEL[m.minPlan]}</span>
+                  ) : (
+                    active && <Check className="w-4 h-4 text-accent shrink-0" />
+                  )}
                 </button>
               );
             })}

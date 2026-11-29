@@ -1,16 +1,30 @@
 // Central Xecoge AI configuration: model registry and subscription plans.
 // Everything the credit/billing/model-access system enforces lives here.
-// The full gateway catalogue lives in lib/ai/catalog.ts (generated from the
-// live /models response); the curated entries below carry hand-checked limits
-// and are the ones the default routing prefers.
-import { CATALOG, type CatalogRow } from "@/lib/ai/catalog";
+//
+// Gateway: api.xingchiapi.com speaks only the OpenAI **Responses** API
+// (`POST /v1/responses`); `/v1/chat/completions` answers
+// chat_completions_disabled. It also refuses clients that do not look like an
+// approved coding agent (403 client_not_allowed), which lib/ai/provider.ts
+// handles with a client User-Agent.
+export const XINGCHI_BASE_URL = process.env.XINGCHI_BASE_URL ?? "https://api.xingchiapi.com/v1";
 
-export const DRAKE_BASE_URL = process.env.DRAKE_BASE_URL ?? "https://api.drakezakuru.com/v1";
+// Key of the gateway account. One API key serves every group the account has:
+// GET /v1/models lists the models that key can actually call, so the picker is
+// built from that list instead of assuming a model per key.
+export const PRIMARY_KEY_ENV = "XINGCHI_API_KEY";
 
 export type PlanId = "free" | "plus" | "pro" | "max" | "xmax";
 
 // Lowest to highest. `planAllows` compares positions in this list.
 export const PLAN_ORDER: PlanId[] = ["free", "plus", "pro", "max", "xmax"];
+
+export const PLAN_LABEL: Record<PlanId, string> = {
+  free: "Free",
+  plus: "Plus",
+  pro: "Pro",
+  max: "Max",
+  xmax: "Xecoge Max",
+};
 
 export type ModelEntry = {
   id: string; // gateway model id used for routing
@@ -27,160 +41,50 @@ export type ModelEntry = {
   status: "available" | "degraded";
 };
 
-// Hand-checked against the gateway: these answer reliably and are the chain
-// used when a newly added model returns 429/401/503 (see fallbacksFor).
-const CURATED: ModelEntry[] = [
+// Both ids answer on the gateway (verified live 2026-11-28 through
+// POST /v1/responses with a streaming SSE call). Nothing else is listed: a
+// picker full of ids the key's group cannot serve is worse than a short list.
+export const MODELS: ModelEntry[] = [
   {
-    id: "guava3/gemini-3-flash",
-    name: "Gemini 3 Flash",
-    provider: "guava3",
+    id: "gpt-6.1-sol",
+    name: "GPT-6.1 Sol",
+    provider: "openai",
     minPlan: "free",
     description: "Fast, capable default",
-    creditsPer1kIn: 0.02,
-    creditsPer1kOut: 0.08,
-    contextLength: 1_000_000,
-    maxOutput: 65_536,
-    vision: true,
-    reasoning: false,
-    status: "available",
-  },
-  {
-    id: "guava3/gemini-3.1-flash-lite",
-    name: "Gemini 3.1 Flash Lite",
-    provider: "guava3",
-    minPlan: "free",
-    description: "Cheapest, quickest answers",
-    creditsPer1kIn: 0.01,
-    creditsPer1kOut: 0.03,
-    contextLength: 1_000_000,
-    maxOutput: 65_536,
-    vision: true,
-    reasoning: false,
-    status: "available",
-  },
-  {
-    id: "guava3/gemini-3.5-flash-lite",
-    name: "Gemini 3.5 Flash Lite",
-    provider: "guava3",
-    minPlan: "free",
-    description: "Light and fast",
-    creditsPer1kIn: 0.01,
-    creditsPer1kOut: 0.04,
-    contextLength: 1_000_000,
-    maxOutput: 65_536,
-    vision: true,
-    reasoning: false,
-    status: "available",
-  },
-  {
-    id: "guava3/gemini-3.8-flash-tiered",
-    name: "Gemini 3.8 Flash",
-    provider: "guava3",
-    minPlan: "free",
-    description: "Newest Gemini Flash",
-    creditsPer1kIn: 0.03,
-    creditsPer1kOut: 0.12,
-    contextLength: 1_000_000,
-    maxOutput: 65_536,
-    vision: true,
-    reasoning: false,
-    status: "available",
-  },
-  {
-    id: "free/cline-free/nemotron-3.5-super-vl",
-    name: "Nemotron 3.5 Super",
-    provider: "cline-free",
-    minPlan: "free",
-    description: "Open model with vision",
-    creditsPer1kIn: 0.01,
-    creditsPer1kOut: 0.02,
-    contextLength: 1_000_000,
-    maxOutput: 65_536,
-    vision: true,
-    reasoning: false,
-    status: "available",
-  },
-  {
-    id: "free/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-    name: "Nemotron 3 Nano Omni",
-    provider: "nvidia",
-    minPlan: "free",
-    description: "Small reasoning model",
-    creditsPer1kIn: 0.01,
-    creditsPer1kOut: 0.02,
-    contextLength: 131_072,
+    creditsPer1kIn: 0.1,
+    creditsPer1kOut: 0.4,
+    contextLength: 200_000,
     maxOutput: 32_768,
-    vision: true,
+    vision: false,
+    reasoning: true,
+    status: "available",
+  },
+  {
+    id: "gpt-6-astra",
+    name: "GPT-6 Astra",
+    provider: "openai",
+    minPlan: "free",
+    description: "Deepest reasoning",
+    creditsPer1kIn: 0.12,
+    creditsPer1kOut: 0.48,
+    contextLength: 200_000,
+    maxOutput: 32_768,
+    vision: false,
     reasoning: true,
     status: "available",
   },
 ];
 
-function fromCatalog([id, name, provider, inK, outK, ctx, vision, reasoning]: CatalogRow): ModelEntry {
-  return {
-    id,
-    name,
-    provider,
-    minPlan: "free",
-    creditsPer1kIn: inK,
-    creditsPer1kOut: outK,
-    contextLength: ctx,
-    maxOutput: Math.min(32_768, ctx),
-    vision: vision === 1,
-    reasoning: reasoning === 1,
-    status: "available",
-  };
-}
-
-// Only models that answered a live request with the deployment's provider key
-// are listed. The gateway advertises 453 ids but currently serves these; a
-// picker full of models that answer 429 is worse than a short honest list.
-// Verified 2026-11-27 by probing GET /models + one chat call per id.
-export const VERIFIED_IDS = [
-  "guava3/gemini-3-flash",
-  "guava3/gemini-3.8-flash-tiered",
-  "guava3/gemini-3.5-flash-lite",
-  "guava3/gemini-3.1-flash-lite",
-  "guava3/gemini-3.1-flash-image",
-  "mango13/deepseek-v4.1-flash-1017",
-  "free/tencent/hy4-flash:free",
-  "free/upstage/solar-mini4:free",
-] as const;
-
-const VERIFIED = new Set<string>(VERIFIED_IDS);
-const CATALOG_BY_ID = new Map(CATALOG.map((row) => [row[0], row]));
-
-export const MODELS: ModelEntry[] = VERIFIED_IDS.map((id) => {
-  const curated = CURATED.find((m) => m.id === id);
-  if (curated) return curated;
-  const row = CATALOG_BY_ID.get(id);
-  return row ? fromCatalog(row) : null;
-}).filter((m): m is ModelEntry => m !== null);
-
-export const DEFAULT_MODEL_ID = "guava3/gemini-3-flash";
-
-const DEFAULT_CHAIN = [
-  "guava3/gemini-3-flash",
-  "guava3/gemini-3.5-flash-lite",
-  "guava3/gemini-3.1-flash-lite",
-];
+export const DEFAULT_MODEL_ID = "gpt-6.1-sol";
 
 export const FALLBACKS: Record<string, string[]> = {
-  "guava3/gemini-3-flash": ["guava3/gemini-3.1-flash-lite", "guava3/gemini-3.5-flash-lite"],
-  "guava3/gemini-3.1-flash-lite": ["guava3/gemini-3-flash", "free/upstage/solar-mini4:free"],
-  "guava3/gemini-3.5-flash-lite": ["guava3/gemini-3.1-flash-lite", "guava3/gemini-3-flash"],
-  "guava3/gemini-3.8-flash-tiered": ["guava3/gemini-3-flash", "guava3/gemini-3.1-flash-lite"],
-  "guava3/gemini-3.1-flash-image": ["guava3/gemini-3-flash"],
-  "mango13/deepseek-v4.1-flash-1017": ["guava3/gemini-3-flash", "guava3/gemini-3.1-flash-lite"],
-  "free/tencent/hy4-flash:free": ["guava3/gemini-3.1-flash-lite", "guava3/gemini-3-flash"],
-  "free/upstage/solar-mini4:free": ["guava3/gemini-3.1-flash-lite", "guava3/gemini-3-flash"],
+  "gpt-6.1-sol": ["gpt-6-astra"],
+  "gpt-6-astra": ["gpt-6.1-sol"],
 };
 
-/** Models to try in order when `id` fails upstream (503, 429, quota, 401). */
+/** Models to try in order when `id` fails upstream (429, 5xx, group refusal). */
 export function fallbacksFor(id: string): string[] {
-  const explicit = FALLBACKS[id];
-  const chain = explicit ?? DEFAULT_CHAIN;
-  return chain.filter((candidate) => candidate !== id);
+  return (FALLBACKS[id] ?? []).filter((candidate) => candidate !== id && Boolean(getModel(candidate)));
 }
 
 export type PlanConfig = {

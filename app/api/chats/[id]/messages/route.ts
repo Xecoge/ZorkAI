@@ -108,7 +108,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!(await providerConfigured())) {
     await refundHold(user.id, holdId, heldAmount);
     return NextResponse.json(
-      { error: "Ключ провайдера не настроен: сохраните его в админ-панели (или задайте DRAKE_API_KEY)." },
+      { error: "Ключ провайдера не настроен: сохраните его в админ-панели (или задайте XINGCHI_API_KEY)." },
       { status: 503 },
     );
   }
